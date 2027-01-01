@@ -16,6 +16,12 @@ for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
     --no-guide) NO_GUIDE=1 ;;
+    -h|--help)
+      echo "用法：orca-aid [--force] [--no-guide]"
+      echo "  --force     不在支持范围也继续"
+      echo "  --no-guide  跳过五步引导"
+      exit 0
+      ;;
   esac
 done
 FAIL=0
