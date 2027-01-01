@@ -6,7 +6,10 @@
 
 set -u
 VERSION=0.1.0
-LOG="/tmp/orca-aid-$(date +%Y%m%d-%H%M%S).log"
+LOGDIR="${HOME:-/tmp}/读屏急救-$(date +%Y%m%d-%H%M)"
+mkdir -p "$LOGDIR" 2>/dev/null || LOGDIR="/tmp/orca-aid-$(date +%Y%m%d-%H%M%S)"
+LOG="$LOGDIR/日志.txt"
+REPORT="$LOGDIR/报告.txt"
 FORCE=0
 [ "${1:-}" = "--force" ] && FORCE=1
 FAIL=0
@@ -231,6 +234,13 @@ copy_log_to_usb() {
 report() {
   echo
   echo "===== 结论 ====="
+  {
+    echo "orca-aid $VERSION"
+    echo "系统：$DISTRO $VER"
+    echo "会话：$SESSION"
+    echo "桌面：$DESKTOP"
+    echo
+  } > "$REPORT"
   local item name state detail
   for item in "${RESULTS[@]}"; do
     name="${item%%|*}"
@@ -238,6 +248,7 @@ report() {
     state="${state%%|*}"
     detail="${item##*|}"
     echo "$name：$state $detail"
+    echo "$name：$state $detail" >> "$REPORT"
     if [ "$state" = "OK" ]; then
       say "$name 正常"
     else
@@ -245,7 +256,11 @@ report() {
     fi
   done
   echo "日志：$LOG"
+  echo "日志：$LOG" >> "$REPORT"
   say "日志在 $LOG"
+  if command -v xclip >/dev/null 2>&1; then
+    xclip -selection clipboard < "$REPORT" 2>/dev/null && echo "报告已复制，按 Ctrl+V 可以粘贴。"
+  fi
   copy_log_to_usb
 }
 
