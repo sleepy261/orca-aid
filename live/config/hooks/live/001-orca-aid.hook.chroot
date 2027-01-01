@@ -19,7 +19,7 @@ cat > /etc/xdg/autostart/orca-aid.desktop <<'EOT'
 [Desktop Entry]
 Type=Application
 Name=orca-aid
-Exec=xfce4-terminal --maximize --command "bash /opt/orca-aid/orca-aid"
+Exec=xfce4-terminal --maximize --hold --command "bash /opt/orca-aid/orca-aid"
 Terminal=false
 X-GNOME-Autostart-enabled=true
 EOT
