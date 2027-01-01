@@ -1,0 +1,25 @@
+# 桌面和 X11
+xfce4
+xfce4-terminal
+lightdm
+xserver-xorg
+xinit
+xinput
+# 读屏和语音
+orca
+espeak-ng
+speech-dispatcher
+# 声音
+pulseaudio
+pulseaudio-utils
+alsa-utils
+# 网络和磁盘
+iproute2
+util-linux
+# 浏览器
+firefox-esr
+# 中文
+fonts-noto-cjk
+locales
+# live 启动
+live-boot

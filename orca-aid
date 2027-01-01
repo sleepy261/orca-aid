@@ -1,0 +1,291 @@
+#!/bin/bash
+# orca-aid：读屏急救脚本。
+# 用法：orca-aid [--force]
+# 支持：Debian 13 Xfce（X11）、Ubuntu 24.04 Xfce（X11）。
+# 退出码：0 全部正常，1 有项目没通过，2 环境不支持。
+
+set -u
+VERSION=0.1.0
+LOG="/tmp/orca-aid-$(date +%Y%m%d-%H%M%S).log"
+FORCE=0
+[ "${1:-}" = "--force" ] && FORCE=1
+FAIL=0
+RESULTS=()
+MISSING=()
+
+exec > >(tee -a "$LOG") 2>&1
+
+say() {
+  local text="$1"
+  if command -v espeak-ng >/dev/null 2>&1; then
+    espeak-ng -v cmn -s 150 "$text" >/dev/null 2>&1 || espeak-ng -s 150 "$text" >/dev/null 2>&1 || true
+  elif command -v espeak >/dev/null 2>&1; then
+    espeak -s 150 "$text" >/dev/null 2>&1 || true
+  elif command -v spd-say >/dev/null 2>&1; then
+    spd-say -w "$text" >/dev/null 2>&1 || true
+  fi
+}
+
+ask() {
+  local prompt="$1" timeout="${2:-15}" ans
+  printf '%s' "$prompt"
+  if read -r -t "$timeout" ans; then
+    REPLY="$ans"
+    return 0
+  fi
+  REPLY=""
+  echo "（超时）"
+  return 1
+}
+
+result() {
+  local name="$1" state="$2" detail="${3:-}"
+  RESULTS+=("$name|$state|$detail")
+  if [ "$state" = "FAIL" ]; then FAIL=1; fi
+  printf '[%s] %s %s\n' "$state" "$name" "$detail"
+}
+
+detect_env() {
+  DISTRO=unknown
+  VER=unknown
+  SESSION="${XDG_SESSION_TYPE:-unknown}"
+  DESKTOP="${XDG_CURRENT_DESKTOP:-unknown}"
+  if [ -r /etc/os-release ]; then
+    . /etc/os-release
+    DISTRO="${ID:-unknown}"
+    VER="${VERSION_ID:-unknown}"
+  fi
+  echo "系统：$DISTRO $VER"
+  echo "会话：$SESSION"
+  echo "桌面：$DESKTOP"
+
+  local ok=1
+  if [ "$DISTRO" = "debian" ] && [ "${VER%%.*}" = "13" ]; then
+    :
+  elif [ "$DISTRO" = "ubuntu" ] && [ "$VER" = "24.04" ]; then
+    :
+  else
+    ok=0
+  fi
+  if [ "$SESSION" != "x11" ]; then
+    ok=0
+  fi
+  case "$DESKTOP" in
+    *XFCE*|*Xfce*) ;;
+    *) ok=0 ;;
+  esac
+
+  if [ "$ok" = 0 ] && [ "$FORCE" = 0 ]; then
+    say "这个系统不在支持范围。支持 Debian 13 和 Ubuntu 24.04 的 Xfce，X11 会话。"
+    echo "不在支持范围。加 --force 可以继续试。"
+    exit 2
+  fi
+}
+
+test_sound() {
+  local wav=/tmp/orca-aid-test.wav
+  if command -v espeak-ng >/dev/null 2>&1; then
+    espeak-ng -v cmn -w "$wav" "这是声音测试，请按回车。" >/dev/null 2>&1 \
+      || espeak-ng -w "$wav" "This is a sound test." >/dev/null 2>&1
+  fi
+  [ -s "$wav" ] || return 0
+
+  local sinks=()
+  if command -v pactl >/dev/null 2>&1; then
+    mapfile -t sinks < <(pactl list short sinks 2>/dev/null | awk '{print $2}')
+  fi
+
+  if [ ${#sinks[@]} -gt 0 ]; then
+    local i=0 s
+    for s in "${sinks[@]}"; do
+      i=$((i + 1))
+      echo "测试输出设备 $i：$s"
+      say "测试第 $i 个输出设备。"
+      paplay --device="$s" "$wav" >/dev/null 2>&1 || true
+      if ask "听到了按回车，没听到按 n：" 15; then
+        if [ "${REPLY:-}" = "n" ]; then
+          result "声音 $s" FAIL "没听到"
+        else
+          result "声音 $s" OK "确认"
+        fi
+      else
+        result "声音 $s" FAIL "超时"
+      fi
+    done
+    return 0
+  fi
+
+  if command -v aplay >/dev/null 2>&1 && aplay -l 2>/dev/null | grep -q '^card'; then
+    local n=0
+    while IFS= read -r line; do
+      n=$((n + 1))
+      local card dev
+      card=$(printf '%s' "$line" | sed -n 's/^card \([0-9]*\):.*device \([0-9]*\):.*/\1/p')
+      dev=$(printf '%s' "$line" | sed -n 's/^card \([0-9]*\):.*device \([0-9]*\):.*/\2/p')
+      echo "测试输出设备 $n：card $card device $dev"
+      say "测试第 $n 个输出设备。"
+      aplay -D "plughw:$card,$dev" "$wav" >/dev/null 2>&1 || true
+      if ask "听到了按回车，没听到按 n：" 15; then
+        if [ "${REPLY:-}" = "n" ]; then
+          result "声音 card$card,dev$dev" FAIL "没听到"
+        else
+          result "声音 card$card,dev$dev" OK "确认"
+        fi
+      else
+        result "声音 card$card,dev$dev" FAIL "超时"
+      fi
+    done < <(aplay -l 2>/dev/null | grep '^card')
+    return 0
+  fi
+
+  result "声音" FAIL "没有检测到输出设备"
+  say "没有检测到声音输出设备。"
+}
+
+check_orca() {
+  if ! command -v orca >/dev/null 2>&1; then
+    result "读屏 Orca" FAIL "没装"
+    MISSING+=(orca)
+    return 0
+  fi
+  if pgrep -x orca >/dev/null 2>&1; then
+    result "读屏 Orca" OK "在运行"
+    return 0
+  fi
+  orca --replace >/dev/null 2>&1 &
+  sleep 5
+  if pgrep -x orca >/dev/null 2>&1; then
+    result "读屏 Orca" OK "已启动"
+  else
+    result "读屏 Orca" FAIL "启动失败"
+  fi
+}
+
+check_keyboard() {
+  local n
+  n=$(xinput list 2>/dev/null | grep -c -i keyboard)
+  if [ "$n" -gt 0 ]; then
+    result "键盘" OK "$n 个"
+  else
+    result "键盘" FAIL "没检测到"
+  fi
+}
+
+check_usb() {
+  if command -v lsblk >/dev/null 2>&1; then
+    local n
+    n=$(lsblk -dn -o TRAN 2>/dev/null | grep -c usb)
+    if [ "$n" -gt 0 ]; then
+      result "USB" OK "$n 个"
+    else
+      result "USB" FAIL "没检测到"
+    fi
+  else
+    result "USB" FAIL "没有 lsblk"
+  fi
+}
+
+check_network() {
+  if ip route get 1.1.1.1 >/dev/null 2>&1; then
+    result "网络" OK "有路由"
+  else
+    result "网络" FAIL "没有路由"
+  fi
+}
+
+check_terminal() {
+  if command -v xfce4-terminal >/dev/null 2>&1 || command -v xterm >/dev/null 2>&1; then
+    result "终端" OK "可用"
+  else
+    result "终端" FAIL "没装"
+    MISSING+=(xfce4-terminal)
+  fi
+}
+
+check_browser() {
+  if command -v firefox-esr >/dev/null 2>&1 || command -v firefox >/dev/null 2>&1 \
+     || command -v chromium >/dev/null 2>&1; then
+    result "网页" OK "浏览器可用"
+  else
+    result "网页" FAIL "没有浏览器"
+  fi
+}
+
+check_input_method() {
+  if command -v fcitx5 >/dev/null 2>&1 || command -v ibus-daemon >/dev/null 2>&1; then
+    result "输入法" OK "可用"
+  else
+    result "输入法" FAIL "没装"
+  fi
+}
+
+copy_log_to_usb() {
+  local target
+  while IFS= read -r target; do
+    [ -n "$target" ] && [ -w "$target" ] || continue
+    cp -f "$LOG" "$target/orca-aid.log" 2>/dev/null && echo "日志已复制到 $target" && return 0
+  done < <(findmnt -rn -o TARGET 2>/dev/null | grep -E '^/(media|run/media)/')
+  return 0
+}
+
+report() {
+  echo
+  echo "===== 结论 ====="
+  local item name state detail
+  for item in "${RESULTS[@]}"; do
+    name="${item%%|*}"
+    state="${item#*|}"
+    state="${state%%|*}"
+    detail="${item##*|}"
+    echo "$name：$state $detail"
+    if [ "$state" = "OK" ]; then
+      say "$name 正常"
+    else
+      say "$name 有问题"
+    fi
+  done
+  echo "日志：$LOG"
+  say "日志在 $LOG"
+  copy_log_to_usb
+}
+
+install_missing() {
+  local pkg
+  for pkg in "${MISSING[@]}"; do
+    say "缺少 $pkg。按回车安装，按 n 跳过。"
+    if ask "安装 $pkg？回车安装，n 跳过：" 30; then
+      [ "${REPLY:-}" = "n" ] && continue
+      echo "安装 $pkg ..."
+      if [ "$(id -u)" = "0" ]; then
+        apt-get install -y "$pkg" || true
+      elif command -v sudo >/dev/null 2>&1; then
+        sudo apt-get install -y "$pkg" || true
+      else
+        echo "没有 sudo，跳过。"
+      fi
+    else
+      echo "跳过 $pkg。"
+    fi
+  done
+}
+
+main() {
+  echo "orca-aid $VERSION"
+  say "orca-aid 开始检查。"
+  detect_env
+  test_sound
+  check_orca
+  check_keyboard
+  check_usb
+  check_network
+  check_terminal
+  check_browser
+  check_input_method
+  report
+  if [ ${#MISSING[@]} -gt 0 ]; then
+    install_missing
+  fi
+  exit "$FAIL"
+}
+
+main

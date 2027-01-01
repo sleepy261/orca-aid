@@ -1,0 +1,25 @@
+#!/bin/sh
+# 把 orca-aid 放进镜像，配自动登录和自动启动。
+set -e
+mkdir -p /opt/orca-aid
+# includes.chroot 已经放了脚本，这里只补权限
+chmod +x /opt/orca-aid/orca-aid 2>/dev/null || true
+
+# 自动登录（live 用户是 user）
+mkdir -p /etc/lightdm/lightdm.conf.d
+cat > /etc/lightdm/lightdm.conf.d/50-orca-aid.conf <<'EOT'
+[Seat:*]
+autologin-user=user
+autologin-user-timeout=0
+EOT
+
+# 登录后自动开终端跑 orca-aid
+mkdir -p /etc/xdg/autostart
+cat > /etc/xdg/autostart/orca-aid.desktop <<'EOT'
+[Desktop Entry]
+Type=Application
+Name=orca-aid
+Exec=xfce4-terminal --maximize --command "bash /opt/orca-aid/orca-aid"
+Terminal=false
+X-GNOME-Autostart-enabled=true
+EOT
