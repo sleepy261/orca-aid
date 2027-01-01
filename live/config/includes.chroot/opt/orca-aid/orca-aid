@@ -5,10 +5,19 @@
 # 退出码：0 全部正常，1 有项目没通过，2 环境不支持。
 
 set -u
-VERSION=0.1.0
-LOG="/tmp/orca-aid-$(date +%Y%m%d-%H%M%S).log"
+AID_VERSION=0.1.0
+LOGDIR="${HOME:-/tmp}/读屏急救-$(date +%Y%m%d-%H%M)"
+mkdir -p "$LOGDIR" 2>/dev/null || LOGDIR="/tmp/orca-aid-$(date +%Y%m%d-%H%M%S)"
+LOG="$LOGDIR/orca-aid.log"
+REPORT="$LOGDIR/报告.txt"
 FORCE=0
-[ "${1:-}" = "--force" ] && FORCE=1
+NO_GUIDE=0
+for arg in "$@"; do
+  case "$arg" in
+    --force) FORCE=1 ;;
+    --no-guide) NO_GUIDE=1 ;;
+  esac
+done
 FAIL=0
 RESULTS=()
 MISSING=()
@@ -219,11 +228,86 @@ check_input_method() {
   fi
 }
 
+collect_logs() {
+  say "正在收集日志。"
+  {
+    echo
+    echo "===== 系统信息 ====="
+    uname -a
+    cat /etc/os-release 2>/dev/null
+    echo "会话：$SESSION 桌面：$DESKTOP"
+    echo
+    echo "===== 声卡 ====="
+    aplay -l 2>&1
+    echo
+    echo "===== 输出设备 ====="
+    pactl list short sinks 2>&1
+    echo
+    echo "===== USB ====="
+    lsusb 2>&1
+    echo
+    echo "===== 读屏 ====="
+    pgrep -a orca 2>&1
+    orca --version 2>&1
+    echo
+    echo "===== 语音服务 ====="
+    pgrep -a speech-dispatcher 2>&1
+    spd-say --version 2>&1
+    echo
+    echo "===== 系统日志 ====="
+    dmesg 2>/dev/null | grep -i -E 'usb|snd|audio|speech' | tail -50
+  } >> "$LOG"
+}
+
+guide_keyboard() {
+  say "第一步，键盘。请随便打几个字，然后按回车。"
+  echo "第一步 键盘：请打几个字，按回车。"
+  if ask "输入后按回车：" 60 && [ -n "${REPLY:-}" ]; then
+    result "键盘引导" OK "收到输入"
+  else
+    result "键盘引导" FAIL "没收到输入"
+  fi
+}
+
+guide_usb() {
+  local before after
+  before=$(lsblk -dn -o TRAN 2>/dev/null | grep -c usb)
+  say "第二步，USB。请插上一个 U 盘，插好后按回车。"
+  echo "第二步 USB：插上 U 盘后按回车。"
+  if ask "插好按回车：" 60; then
+    sleep 2
+    after=$(lsblk -dn -o TRAN 2>/dev/null | grep -c usb)
+    if [ "$after" -gt "$before" ]; then
+      result "USB 引导" OK "检测到新设备"
+    else
+      result "USB 引导" FAIL "没检测到新设备"
+    fi
+  else
+    result "USB 引导" FAIL "超时"
+  fi
+}
+
+guide_terminal() {
+  say "第三步，终端。请输入 echo 测试，然后按回车。"
+  echo "第三步 终端：输入 echo 测试 后按回车。"
+  if ask "输入后按回车：" 60; then
+    case "${REPLY:-}" in
+      *测试*|*echo*) result "终端引导" OK "收到输入" ;;
+      *) result "终端引导" FAIL "内容不对" ;;
+    esac
+  else
+    result "终端引导" FAIL "超时"
+  fi
+}
+
 copy_log_to_usb() {
   local target
   while IFS= read -r target; do
     [ -n "$target" ] && [ -w "$target" ] || continue
-    cp -f "$LOG" "$target/orca-aid.log" 2>/dev/null && echo "日志已复制到 $target" && return 0
+    cp -f "$LOG" "$target/orca-aid.log" 2>/dev/null || continue
+    [ -f "$REPORT" ] && cp -f "$REPORT" "$target/报告.txt" 2>/dev/null
+    echo "日志和报告已复制到 $target"
+    return 0
   done < <(findmnt -rn -o TARGET 2>/dev/null | grep -E '^/(media|run/media)/')
   return 0
 }
@@ -231,6 +315,13 @@ copy_log_to_usb() {
 report() {
   echo
   echo "===== 结论 ====="
+  {
+    echo "orca-aid $AID_VERSION"
+    echo "系统：$DISTRO $VER"
+    echo "会话：$SESSION"
+    echo "桌面：$DESKTOP"
+    echo
+  } > "$REPORT"
   local item name state detail
   for item in "${RESULTS[@]}"; do
     name="${item%%|*}"
@@ -238,6 +329,7 @@ report() {
     state="${state%%|*}"
     detail="${item##*|}"
     echo "$name：$state $detail"
+    echo "$name：$state $detail" >> "$REPORT"
     if [ "$state" = "OK" ]; then
       say "$name 正常"
     else
@@ -245,7 +337,11 @@ report() {
     fi
   done
   echo "日志：$LOG"
+  echo "日志：$LOG" >> "$REPORT"
   say "日志在 $LOG"
+  if command -v xclip >/dev/null 2>&1; then
+    xclip -selection clipboard < "$REPORT" 2>/dev/null && echo "报告已复制，按 Ctrl+V 可以粘贴。"
+  fi
   copy_log_to_usb
 }
 
@@ -270,7 +366,7 @@ install_missing() {
 }
 
 main() {
-  echo "orca-aid $VERSION"
+  echo "orca-aid $AID_VERSION"
   say "orca-aid 开始检查。"
   detect_env
   test_sound
@@ -281,6 +377,12 @@ main() {
   check_terminal
   check_browser
   check_input_method
+  collect_logs
+  if [ "$NO_GUIDE" = 0 ]; then
+    guide_keyboard
+    guide_usb
+    guide_terminal
+  fi
   report
   if [ ${#MISSING[@]} -gt 0 ]; then
     install_missing
