@@ -5,7 +5,7 @@
 # 退出码：0 全部正常，1 有项目没通过，2 环境不支持。
 
 set -u
-VERSION=0.1.0
+AID_VERSION=0.1.0
 LOGDIR="${HOME:-/tmp}/读屏急救-$(date +%Y%m%d-%H%M)"
 mkdir -p "$LOGDIR" 2>/dev/null || LOGDIR="/tmp/orca-aid-$(date +%Y%m%d-%H%M%S)"
 LOG="$LOGDIR/orca-aid.log"
@@ -316,7 +316,7 @@ report() {
   echo
   echo "===== 结论 ====="
   {
-    echo "orca-aid $VERSION"
+    echo "orca-aid $AID_VERSION"
     echo "系统：$DISTRO $VER"
     echo "会话：$SESSION"
     echo "桌面：$DESKTOP"
@@ -366,7 +366,7 @@ install_missing() {
 }
 
 main() {
-  echo "orca-aid $VERSION"
+  echo "orca-aid $AID_VERSION"
   say "orca-aid 开始检查。"
   detect_env
   test_sound
