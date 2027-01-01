@@ -300,6 +300,48 @@ guide_terminal() {
   fi
 }
 
+guide_orca() {
+  say "第四步，读屏。请按 CapsLock 加方向键，在桌面上走几格。"
+  echo "第四步 读屏：按 CapsLock 加方向键，走几格。"
+  if ask "听到读屏了吗？听到了按回车，没听到按 n：" 60; then
+    if [ "${REPLY:-}" = "n" ]; then
+      result "读屏平读" FAIL "没听到"
+    else
+      result "读屏平读" OK "确认"
+    fi
+  else
+    result "读屏平读" FAIL "超时"
+  fi
+}
+
+guide_web() {
+  local page=/tmp/orca-aid-test.html
+  cat > "$page" <<'EOT'
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>读屏测试页面</title></head>
+<body>
+<h1>读屏测试页面</h1>
+<p>如果你听到这一行，说明读屏能读网页。</p>
+</body>
+</html>
+EOT
+  if command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "file://$page" >/dev/null 2>&1 &
+  fi
+  say "第五步，网页。浏览器会打开一个测试页，请用读屏读标题。"
+  echo "第五步 网页：读测试页的标题。"
+  if ask "读到了按回车，没读到按 n：" 60; then
+    if [ "${REPLY:-}" = "n" ]; then
+      result "网页引导" FAIL "没读到"
+    else
+      result "网页引导" OK "确认"
+    fi
+  else
+    result "网页引导" FAIL "超时"
+  fi
+}
+
 copy_log_to_usb() {
   local target
   while IFS= read -r target; do
@@ -382,6 +424,8 @@ main() {
     guide_keyboard
     guide_usb
     guide_terminal
+    guide_orca
+    guide_web
   fi
   report
   if [ ${#MISSING[@]} -gt 0 ]; then
