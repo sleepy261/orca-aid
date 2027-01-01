@@ -34,6 +34,16 @@ test/               QEMU 测试脚本
 docs/               方案和服务流程
 ```
 
+## 文档
+
+- docs/方案.md：做什么、怎么做、不做什么
+- docs/服务流程.md：用户视角的步骤
+- docs/测试记录.md：测到哪一步，没测的写没测
+
+## 已知问题
+
+都在 issue 里：https://github.com/sleepy261/orca-aid/issues
+
 ## 状态
 
 最小版本。没有真机，测试用 QEMU 软件模拟。测到哪一步写在 docs/测试记录.md，没测的会写没测。
