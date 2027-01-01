@@ -8,6 +8,7 @@ ISO=${1:?用法：qemu-smoke.sh <iso> [等待秒数]}
 WAIT=${2:-180}
 OUT=${OUT:-/tmp/orca-aid-qemu}
 QEMU=${QEMU:-qemu-system-x86_64}
+QEMU_EXTRA=${QEMU_EXTRA:-}
 mkdir -p "$OUT"
 
 ACCEL=""
@@ -15,10 +16,12 @@ if [ -w /dev/kvm ]; then
   ACCEL="-accel kvm"
 fi
 
-"$QEMU" $ACCEL -m 1024 -cdrom "$ISO" -boot d \
+# 声卡用 intel-hda，音频后端设为 none，避免容器里没有声卡驱动时报错。
+"$QEMU" $ACCEL $QEMU_EXTRA -m 1024 -cdrom "$ISO" -boot d \
   -display none -serial "file:$OUT/serial.log" \
   -monitor "unix:$OUT/monitor.sock,server,nowait" \
-  -nic none > "$OUT/qemu.out" 2>&1 &
+  -audiodev none,id=snd0 -device intel-hda -device hda-duplex,audiodev=snd0 \
+  -nic user,model=e1000 > "$OUT/qemu.out" 2>&1 &
 PID=$!
 
 sleep "$WAIT"
